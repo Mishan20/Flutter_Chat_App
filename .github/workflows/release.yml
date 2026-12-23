@@ -89,8 +89,8 @@ jobs:
           echo "filename=MI-Chat-v${NEXT_VER}.apk" >> "$GITHUB_OUTPUT"
           echo "Next private release version: v${NEXT_VER}"
 
-      - name: Build release APK
-        run: flutter build apk --release --build-name="${{ steps.meta.outputs.version }}" --build-number="${{ github.run_number }}"
+      - name: Build release APK (arm64-v8a - compact ~20MB)
+        run: flutter build apk --release --target-platform android-arm64 --build-name="${{ steps.meta.outputs.version }}" --build-number="${{ github.run_number }}"
 
       - name: Upload APK to Private Supabase Storage & register version
         env:
@@ -106,13 +106,18 @@ jobs:
           NOTES="${CUSTOM_NOTES:-$COMMIT_MSG}"
 
           echo "Uploading $FILE_NAME ($FILE_SIZE bytes) to private bucket 'app-releases'..."
-          curl -sfS -X POST \
+          HTTP_CODE=$(curl -sS -o /tmp/upload_resp.txt -w "%{http_code}" -X POST \
             "${SUPABASE_URL}/storage/v1/object/app-releases/${FILE_NAME}" \
             -H "apikey: ${SUPABASE_SECRET_KEY}" \
             -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
             -H "Content-Type: application/vnd.android.package-archive" \
             -H "x-upsert: true" \
-            --data-binary "@${APK_PATH}"
+            --data-binary "@${APK_PATH}")
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::error::Upload failed (HTTP $HTTP_CODE): $(cat /tmp/upload_resp.txt)"
+            exit 1
+          fi
 
           PAYLOAD=$(jq -n \
             --arg ver "$VERSION" \
@@ -124,11 +129,16 @@ jobs:
             '{version: $ver, build_number: $build, storage_path: $path, file_name: $fname, release_notes: $notes, file_size_bytes: $size}')
 
           echo "Registering version v$VERSION in public.app_versions..."
-          curl -sfS -X POST \
+          REG_CODE=$(curl -sS -o /tmp/reg_resp.txt -w "%{http_code}" -X POST \
             "${SUPABASE_URL}/rest/v1/app_versions" \
             -H "apikey: ${SUPABASE_SECRET_KEY}" \
             -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
             -H "Content-Type: application/json" \
-            -d "$PAYLOAD"
+            -d "$PAYLOAD")
+
+          if [ "$REG_CODE" -lt 200 ] || [ "$REG_CODE" -ge 300 ]; then
+            echo "::error::Version registration failed (HTTP $REG_CODE): $(cat /tmp/reg_resp.txt)"
+            exit 1
+          fi
 
           echo "Done! Private APK v$VERSION uploaded successfully."
