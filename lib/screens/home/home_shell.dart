@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:mi_chat_app/providers/chat_provider.dart';
+import 'package:mi_chat_app/providers/user_provider.dart';
+import 'package:mi_chat_app/screens/home/tabs/contacts_tab.dart';
+import 'package:mi_chat_app/screens/home/tabs/conversations_tab.dart';
+import 'package:mi_chat_app/screens/home/tabs/profile_tab.dart';
+import 'package:mi_chat_app/services/update_service.dart';
+import 'package:mi_chat_app/widgets/update_dialog.dart';
+import 'package:provider/provider.dart';
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<UserProvider>().updateOnlineStatus(true);
+      final chat = context.read<ChatProvider>();
+      chat.loadConversations(showLoader: true);
+      chat.startConversationsRealtime();
+      _checkForAppUpdate();
+    });
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    try {
+      final release = await UpdateService.instance.checkForUpdate();
+      if (release != null && mounted) {
+        await showUpdateDialog(context, release);
+      }
+    } catch (_) {
+      // Silently ignore background update check failures
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final userProvider = context.read<UserProvider>();
+    if (state == AppLifecycleState.resumed) {
+      userProvider.updateOnlineStatus(true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.inactive) {
+      userProvider.updateOnlineStatus(false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalUnread = context
+        .watch<ChatProvider>()
+        .conversations
+        .fold<int>(0, (sum, c) => sum + c.unreadCount);
+
+    final pages = [
+      ConversationsTab(
+        onStartNewChat: () => setState(() => _currentIndex = 1),
+      ),
+      const ContactsTab(),
+      const ProfileTab(),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(
+        index: _currentIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).dividerTheme.color ?? Colors.transparent,
+              width: 0.8,
+            ),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _currentIndex,
+          onDestinationSelected: (index) =>
+              setState(() => _currentIndex = index),
+          destinations: [
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: totalUnread > 0,
+                label: Text(totalUnread > 99 ? '99+' : '$totalUnread'),
+                child: const Icon(Icons.chat_bubble_outline_rounded),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: totalUnread > 0,
+                label: Text(totalUnread > 99 ? '99+' : '$totalUnread'),
+                child: const Icon(Icons.chat_bubble_rounded),
+              ),
+              label: 'Chats',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.people_outline_rounded),
+              selectedIcon: Icon(Icons.people_rounded),
+              label: 'Contacts',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Profile',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

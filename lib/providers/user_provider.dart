@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:mi_chat_app/controllers/users_controller.dart';
-import 'package:mi_chat_app/providers/auth_provider.dart';
-import 'package:provider/provider.dart';
+import 'package:mi_chat_app/models/user_model.dart';
+import 'package:mi_chat_app/services/supabase_service.dart';
 
 class UserProvider extends ChangeNotifier {
-  UsersController usersController = UsersController();
+  final SupabaseService _service = SupabaseService.instance;
 
-  Future<void> updateOnlineStatus(bool isOnline , BuildContext context) async {
-    String uid = Provider.of<AuthProvider>(context, listen: false).user!.uid;
-    await usersController.updateOnlineStatus(isOnline, uid);
+  Future<void> updateOnlineStatus(bool isOnline) async {
+    if (!_service.isReady) return;
+    await _service.updateOnlineStatus(isOnline);
+  }
+
+  Stream<List<UserModel>> watchContacts() {
+    if (!_service.isReady) return const Stream.empty();
+    return _service.watchAllOtherUsers();
   }
 }

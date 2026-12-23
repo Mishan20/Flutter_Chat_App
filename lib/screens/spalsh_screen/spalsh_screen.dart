@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:mi_chat_app/providers/auth_provider.dart';
+import 'package:mi_chat_app/screens/auth/sign_in_page.dart';
+import 'package:mi_chat_app/screens/home/home_shell.dart';
+import 'package:mi_chat_app/theme/app_theme.dart';
 import 'package:provider/provider.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -13,75 +16,120 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _fadeInAnimation;
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+  Timer? _navTimer;
 
   @override
   void initState() {
     super.initState();
-
-    // Initialize Animation Controller
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
+      duration: const Duration(milliseconds: 900),
     );
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
+    _scale = Tween<double>(begin: 0.85, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    );
+    _controller.forward();
 
-    // Set up fade-in animation
-    _fadeInAnimation = Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeIn,
-    ));
+    _navTimer = Timer(const Duration(milliseconds: 1600), _routeNext);
+  }
 
-    _controller.forward(); // Start the animation
-
-    // Navigate after 3 seconds
-    Timer(const Duration(seconds: 3), () {
-      Provider.of<AuthProvider>(context, listen: false)
-          .listenToAuthState(context);
-    });
+  void _routeNext() {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    final destination = auth.isAuthenticated
+        ? const HomeShell()
+        : const SignInPage();
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => destination,
+        transitionsBuilder: (_, animation, __, child) =>
+            FadeTransition(opacity: animation, child: child),
+        transitionDuration: const Duration(milliseconds: 350),
+      ),
+    );
   }
 
   @override
   void dispose() {
-    _controller.dispose(); // Dispose the controller when screen is destroyed
+    _navTimer?.cancel();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
-      body: Center(
+      body: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? const [Color(0xFF0B0F19), Color(0xFF151C32)]
+                : const [Color(0xFFF6F7FB), Color(0xFFE8ECFF)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
         child: FadeTransition(
-          opacity: _fadeInAnimation,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Animated Image
-              SizedBox(
-                width: 100,
-                height: 100,
-                child: Image.asset(
-                    'assets/splash/chat_app_icon.png'), // Replace with your image asset path
-              ),
-              const SizedBox(height: 20),
-              // MI Chat Text with subtle scaling animation
-              ScaleTransition(
-                scale: Tween<double>(begin: 0.9, end: 1.1).animate(
-                  CurvedAnimation(
-                    parent: _controller,
-                    curve: Curves.easeInOut,
+          opacity: _fade,
+          child: ScaleTransition(
+            scale: _scale,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 96,
+                  height: 96,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColors.primary, AppColors.accent],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.35),
+                        blurRadius: 28,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Image.asset(
+                    'assets/splash/chat_app_icon.png',
+                    fit: BoxFit.contain,
                   ),
                 ),
-                child: Text(
-                  "MI Chat",
+                const SizedBox(height: 22),
+                Text(
+                  'MI Chat',
                   style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.amber.shade700,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                    color: isDark ? AppColors.darkText : AppColors.lightText,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                Text(
+                  'Fast, modern messaging',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: isDark
+                        ? AppColors.darkTextMuted
+                        : AppColors.lightTextMuted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

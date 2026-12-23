@@ -1,56 +1,179 @@
-// ignore_for_file: use_build_context_synchronously
+import 'dart:async';
+import 'dart:io';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:logger/logger.dart';
-import 'package:mi_chat_app/controllers/auth_controller.dart';
 import 'package:mi_chat_app/models/user_model.dart';
-import 'package:mi_chat_app/providers/user_provider.dart';
-import 'package:mi_chat_app/screens/auth/sign_in_page.dart';
-import 'package:mi_chat_app/screens/home/conversations/conversation.dart';
-import 'package:mi_chat_app/utils/navigation/custom_navigation.dart';
-import 'package:provider/provider.dart';
+import 'package:mi_chat_app/services/supabase_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthProvider extends ChangeNotifier {
-  AuthController authController = AuthController();
+  final SupabaseService _service = SupabaseService.instance;
 
-  User? _user;
-  User? get user => _user;
+  UserModel? _profile;
+  UserModel? get profile => _profile;
 
-  Future<void> listenToAuthState(BuildContext context) async {
-    FirebaseAuth.instance.authStateChanges().listen((User? user) {
-      if (user == null) {
-        Logger().e('User is currently signed out!');
-        CustomNavigation.nextPage(context, const SignInPage());
-      } else {
-        Logger().f('User is signed in!');
-        _user = user;
-        Provider.of<UserProvider>(context, listen: false)
-            .updateOnlineStatus(true, context);
+  bool _isLoading = false;
+  bool get isLoading => _isLoading;
+
+  String? _errorMessage;
+  String? get errorMessage => _errorMessage;
+
+  bool get isAuthenticated => _service.isReady && _service.currentAuthUser != null;
+
+  StreamSubscription<AuthState>? _authSub;
+
+  AuthProvider() {
+    if (_service.isReady) {
+      _initAuthListener();
+    }
+  }
+
+  void _initAuthListener() {
+    if (_service.currentUserId != null) {
+      loadMyProfile();
+    }
+    _authSub = _service.authStateChanges.listen((data) async {
+      final event = data.event;
+      if (event == AuthChangeEvent.signedIn ||
+          event == AuthChangeEvent.tokenRefreshed) {
+        await loadMyProfile();
+      } else if (event == AuthChangeEvent.signedOut) {
+        _profile = null;
         notifyListeners();
-        CustomNavigation.nextPage(context, const ConversationScreen());
       }
     });
   }
 
-  Future<void> signInWithGoogle(BuildContext context) async {
-    final credential = await authController.signInWithGoogle();
+  Future<void> loadMyProfile() async {
+    final uid = _service.currentUserId;
+    if (uid == null) return;
+    try {
+      final user = _service.currentAuthUser;
+      if (user != null) {
+        await _service.ensureProfileExists(user: user);
+      }
+      _profile = await _service.getProfile(uid);
+      notifyListeners();
+    } catch (_) {}
+  }
 
-    if (credential != null) {
-      UserModel user = UserModel(
-        name: _user!.displayName!,
-        image: _user!.photoURL!,
-        uid: _user!.uid,
-        lastSeen: DateTime.now().toString(),
-        isOnline: true,
-      );
-      await authController.saveUserData(user);
+  Future<bool> signIn({
+    required String email,
+    required String password,
+  }) async {
+    _setLoading(true);
+    _errorMessage = null;
+    try {
+      await _service.signIn(email: email, password: password);
+      await loadMyProfile();
+      _setLoading(false);
+      return true;
+    } on AuthException catch (e) {
+      _errorMessage = e.message;
+      _setLoading(false);
+      return false;
+    } catch (e) {
+      _errorMessage = 'Sign in failed. Please check your connection.';
+      _setLoading(false);
+      return false;
     }
   }
 
-  Future<void> signOut(BuildContext context) async {
-    Provider.of<UserProvider>(context, listen: false)
-        .updateOnlineStatus(false, context);
-    await authController.userSignOut();
+  Future<SignUpResult> signUp({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    _setLoading(true);
+    _errorMessage = null;
+    try {
+      final response = await _service.signUp(
+        name: name,
+        email: email,
+        password: password,
+      );
+      if (response.session != null) {
+        await loadMyProfile();
+        _setLoading(false);
+        return SignUpResult.signedIn;
+      }
+      _setLoading(false);
+      return SignUpResult.needsEmailVerification;
+    } on AuthException catch (e) {
+      _errorMessage = e.message;
+      _setLoading(false);
+      return SignUpResult.failed;
+    } catch (e) {
+      _errorMessage = 'Sign up failed. Please try again.';
+      _setLoading(false);
+      return SignUpResult.failed;
+    }
+  }
+
+  Future<bool> updateProfile({
+    String? name,
+    String? bio,
+  }) async {
+    _setLoading(true);
+    try {
+      final updated = await _service.updateProfile(name: name, bio: bio);
+      if (updated != null) {
+        _profile = updated;
+      }
+      _setLoading(false);
+      return true;
+    } catch (e) {
+      _errorMessage = 'Could not update profile.';
+      _setLoading(false);
+      return false;
+    }
+  }
+
+  Future<bool> uploadAvatar(File imageFile) async {
+    _setLoading(true);
+    try {
+      final url = await _service.uploadImage(
+        file: imageFile,
+        folder: 'avatars',
+      );
+      final updated = await _service.updateProfile(avatarUrl: url);
+      if (updated != null) {
+        _profile = updated;
+      }
+      _setLoading(false);
+      return true;
+    } catch (e) {
+      _errorMessage = 'Could not upload avatar.';
+      _setLoading(false);
+      return false;
+    }
+  }
+
+  Future<void> signOut() async {
+    _setLoading(true);
+    try {
+      await _service.signOut();
+      _profile = null;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  void clearError() {
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  void _setLoading(bool value) {
+    _isLoading = value;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
   }
 }
+
+enum SignUpResult { signedIn, needsEmailVerification, failed }
