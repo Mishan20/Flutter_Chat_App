@@ -29,6 +29,9 @@ dependencies:
   record: ^5.2.0
   audioplayers: ^6.1.0
 
+dependency_overrides:
+  record_platform_interface: 1.2.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
