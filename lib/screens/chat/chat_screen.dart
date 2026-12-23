@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -13,9 +12,10 @@ import 'package:mi_chat_app/providers/auth_provider.dart';
 import 'package:mi_chat_app/providers/chat_provider.dart';
 import 'package:mi_chat_app/providers/theme_provider.dart';
 import 'package:mi_chat_app/screens/chat/image_editor_screen.dart';
-import 'package:mi_chat_app/screens/chat/image_viewer_screen.dart';
+import 'package:mi_chat_app/services/notification_service.dart';
 import 'package:mi_chat_app/services/supabase_service.dart';
 import 'package:mi_chat_app/theme/app_theme.dart';
+import 'package:mi_chat_app/widgets/local_image_bubble.dart';
 import 'package:mi_chat_app/widgets/typing_indicator.dart';
 import 'package:mi_chat_app/widgets/user_avatar.dart';
 import 'package:mi_chat_app/widgets/voice_message_bubble.dart';
@@ -70,6 +70,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    NotificationService.instance.activeConversationId = widget.conversationId;
     _messagesStream = _service.watchMessages(widget.conversationId);
 
     if (!_isGroup && widget.otherUser != null) {
@@ -112,6 +113,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (NotificationService.instance.activeConversationId ==
+        widget.conversationId) {
+      NotificationService.instance.activeConversationId = null;
+    }
     _typingStopTimer?.cancel();
     _remoteTypingClearTimer?.cancel();
     _recordTimer?.cancel();
@@ -1025,36 +1030,11 @@ class _WhatsAppBubble extends StatelessWidget {
                   accentColor: accentColor,
                 )
               else if (message.isImage) ...[
-                GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ImageViewerScreen(
-                          imageUrl: message.imageUrl!,
-                          caption: message.content,
-                        ),
-                      ),
-                    );
-                  },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(11),
-                    child: Hero(
-                      tag: message.imageUrl!,
-                      child: CachedNetworkImage(
-                        imageUrl: message.imageUrl!,
-                        width: 235,
-                        height: 235,
-                        fit: BoxFit.cover,
-                        placeholder: (_, __) => Container(
-                          width: 235,
-                          height: 180,
-                          color: Colors.black12,
-                          alignment: Alignment.center,
-                          child: const CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    ),
-                  ),
+                LocalImageBubble(
+                  messageId: message.id,
+                  remoteUrl: message.imageUrl!,
+                  isMine: isMine,
+                  caption: message.content,
                 ),
                 if (message.content.isNotEmpty)
                   Padding(

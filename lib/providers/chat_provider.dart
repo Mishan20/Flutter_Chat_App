@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:mi_chat_app/models/conversation_model.dart';
 import 'package:mi_chat_app/models/message_model.dart';
+import 'package:mi_chat_app/services/notification_service.dart';
 import 'package:mi_chat_app/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -215,6 +216,7 @@ class ChatProvider extends ChangeNotifier {
 
   void clear() {
     stopConversationsRealtime();
+    NotificationService.instance.stopListening();
     _conversations = [];
     notifyListeners();
   }

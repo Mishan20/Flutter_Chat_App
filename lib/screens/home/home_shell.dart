@@ -6,6 +6,7 @@ import 'package:mi_chat_app/screens/home/tabs/contacts_tab.dart';
 import 'package:mi_chat_app/screens/home/tabs/conversations_tab.dart';
 import 'package:mi_chat_app/screens/home/tabs/profile_tab.dart';
 import 'package:mi_chat_app/screens/home/tabs/status_tab.dart';
+import 'package:mi_chat_app/services/notification_service.dart';
 import 'package:mi_chat_app/services/update_service.dart';
 import 'package:mi_chat_app/widgets/biometric_lock_screen.dart';
 import 'package:mi_chat_app/widgets/update_dialog.dart';
@@ -31,6 +32,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final chat = context.read<ChatProvider>();
       chat.loadConversations(showLoader: true);
       chat.startConversationsRealtime();
+      NotificationService.instance.init().then((_) {
+        NotificationService.instance.startListeningForMessages();
+      });
       _checkForAppUpdate();
     });
   }

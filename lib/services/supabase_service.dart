@@ -6,6 +6,7 @@ import 'package:mi_chat_app/models/conversation_model.dart';
 import 'package:mi_chat_app/models/message_model.dart';
 import 'package:mi_chat_app/models/status_model.dart';
 import 'package:mi_chat_app/models/user_model.dart';
+import 'package:mi_chat_app/services/local_media_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SupabaseService {
@@ -440,14 +441,25 @@ class SupabaseService {
 
     final imageUrl = await uploadMedia(file: imageFile, folder: 'messages');
 
-    await client.from('messages').insert({
-      'conversation_id': conversationId,
-      'sender_id': myId,
-      'content': caption.trim(),
-      'message_type': 'image',
-      'image_url': imageUrl,
-      if (replyToId != null) 'reply_to_id': replyToId,
-    });
+    final inserted = await client
+        .from('messages')
+        .insert({
+          'conversation_id': conversationId,
+          'sender_id': myId,
+          'content': caption.trim(),
+          'message_type': 'image',
+          'image_url': imageUrl,
+          if (replyToId != null) 'reply_to_id': replyToId,
+        })
+        .select('id')
+        .single();
+
+    // Save sender's own copy locally right away (receiver downloads & deletes cloud copy!)
+    await LocalMediaService.instance.saveSentFileLocally(
+      key: inserted['id'].toString(),
+      sourceFile: imageFile,
+      extension: 'jpg',
+    );
   }
 
   Future<void> sendAudioMessage({
