@@ -25,6 +25,9 @@ class UserModel {
     this.showReadReceipts = true,
   });
 
+  bool get isActuallyOnline =>
+      isOnline && DateTime.now().difference(lastSeen).inSeconds < 90;
+
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
       id: (json['id'] ?? '').toString(),

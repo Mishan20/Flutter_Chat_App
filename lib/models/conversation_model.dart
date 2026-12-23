@@ -12,6 +12,7 @@ class ConversationModel {
   final String lastMessage;
   final String lastMessageType; // 'text' | 'image' | 'audio'
   final String? lastMessageSenderId;
+  final bool lastMessageIsSeen;
   final DateTime lastMessageAt;
   final UserModel? otherUser;
   final int unreadCount;
@@ -28,6 +29,7 @@ class ConversationModel {
     this.lastMessage = '',
     this.lastMessageType = 'text',
     this.lastMessageSenderId,
+    this.lastMessageIsSeen = false,
     required this.lastMessageAt,
     this.otherUser,
     this.unreadCount = 0,
@@ -43,6 +45,7 @@ class ConversationModel {
     Map<String, dynamic> json, {
     UserModel? otherUser,
     int unreadCount = 0,
+    bool lastMessageIsSeen = false,
   }) {
     return ConversationModel(
       id: (json['id'] ?? '').toString(),
@@ -56,6 +59,7 @@ class ConversationModel {
       lastMessage: (json['last_message'] ?? '').toString(),
       lastMessageType: (json['last_message_type'] ?? 'text').toString(),
       lastMessageSenderId: json['last_message_sender_id']?.toString(),
+      lastMessageIsSeen: lastMessageIsSeen,
       lastMessageAt: json['last_message_at'] != null
           ? DateTime.tryParse(json['last_message_at'].toString())?.toLocal() ??
               DateTime.now()

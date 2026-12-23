@@ -89,7 +89,23 @@ jobs:
           echo "filename=MI-Chat-v${NEXT_VER}.apk" >> "$GITHUB_OUTPUT"
           echo "Next private release version: v${NEXT_VER}"
 
+      - name: Restore release signing keystore (if configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/upload-keystore.jks" >> "$GITHUB_ENV"
+            echo "Using persistent release signing keystore."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret found; using debug keystore."
+          fi
+
       - name: Build release APK (arm64-v8a - compact ~20MB)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: flutter build apk --release --target-platform android-arm64 --build-name="${{ steps.meta.outputs.version }}" --build-number="${{ github.run_number }}"
 
       - name: Upload APK to Private Supabase Storage & register version

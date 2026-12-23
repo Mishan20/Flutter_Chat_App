@@ -360,8 +360,9 @@ class _WhatsAppChatTile extends StatelessWidget {
               name: conversation.displayName,
               imageUrl: conversation.displayAvatar,
               radius: 26,
-              showOnlineBadge: !conversation.isGroup && (user?.showOnlineStatus ?? false),
-              isOnline: user?.isOnline ?? false,
+              showOnlineBadge:
+                  !conversation.isGroup && (user?.showOnlineStatus ?? false),
+              isOnline: user?.isActuallyOnline ?? false,
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -410,8 +411,17 @@ class _WhatsAppChatTile extends StatelessWidget {
                   Row(
                     children: [
                       if (isMine && conversation.lastMessage.isNotEmpty) ...[
-                        const Icon(Icons.done_all_rounded,
-                            size: 16, color: AppColors.readTick),
+                        Icon(
+                          conversation.lastMessageIsSeen
+                              ? Icons.done_all_rounded
+                              : Icons.done_rounded,
+                          size: 16,
+                          color: conversation.lastMessageIsSeen
+                              ? AppColors.readTick
+                              : (isDark
+                                  ? AppColors.darkTextMuted
+                                  : AppColors.lightTextMuted),
+                        ),
                         const SizedBox(width: 4),
                       ],
                       if (isImage) ...[

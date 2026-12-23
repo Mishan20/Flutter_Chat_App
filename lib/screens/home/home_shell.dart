@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mi_chat_app/providers/chat_provider.dart';
 import 'package:mi_chat_app/providers/theme_provider.dart';
@@ -21,6 +23,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _currentIndex = 0;
+  Timer? _presenceTimer;
 
   @override
   void initState() {
@@ -29,6 +32,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<UserProvider>().updateOnlineStatus(true);
+      _startPresenceHeartbeat();
       final chat = context.read<ChatProvider>();
       chat.loadConversations(showLoader: true);
       chat.startConversationsRealtime();
@@ -37,6 +41,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       });
       _checkForAppUpdate();
     });
+  }
+
+  void _startPresenceHeartbeat() {
+    _presenceTimer?.cancel();
+    _presenceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        context.read<UserProvider>().updateOnlineStatus(true);
+      }
+    });
+  }
+
+  void _stopPresenceHeartbeat() {
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
   }
 
   Future<void> _checkForAppUpdate() async {
@@ -50,6 +68,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _stopPresenceHeartbeat();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -60,10 +79,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final themeProvider = context.read<ThemeProvider>();
     if (state == AppLifecycleState.resumed) {
       userProvider.updateOnlineStatus(true);
+      _startPresenceHeartbeat();
     } else if (state == AppLifecycleState.paused) {
+      _stopPresenceHeartbeat();
       userProvider.updateOnlineStatus(false);
       themeProvider.lockApp();
-    } else if (state == AppLifecycleState.detached) {
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _stopPresenceHeartbeat();
       userProvider.updateOnlineStatus(false);
     }
   }

@@ -293,7 +293,7 @@ class _ContactsTabState extends State<ContactsTab> {
                                 radius: 24,
                                 showOnlineBadge: user != null &&
                                     user.showOnlineStatus,
-                                isOnline: user?.isOnline ?? false,
+                                isOnline: user?.isActuallyOnline ?? false,
                               ),
                               title: Text(
                                 saved.name,
@@ -305,7 +305,8 @@ class _ContactsTabState extends State<ContactsTab> {
                               ),
                               subtitle: Text(
                                 user != null
-                                    ? (user.showOnlineStatus && user.isOnline
+                                    ? (user.showOnlineStatus &&
+                                            user.isActuallyOnline
                                         ? 'Online'
                                         : (user.showLastSeen
                                             ? 'Last seen ${timeago.format(user.lastSeen)}'
@@ -315,7 +316,7 @@ class _ContactsTabState extends State<ContactsTab> {
                                   fontSize: 13,
                                   color: user != null &&
                                           user.showOnlineStatus &&
-                                          user.isOnline
+                                          user.isActuallyOnline
                                       ? AppColors.secondary
                                       : (isDark
                                           ? AppColors.darkTextMuted

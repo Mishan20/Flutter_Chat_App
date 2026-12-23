@@ -382,6 +382,21 @@ class SupabaseService {
       unreadMap[cid] = (unreadMap[cid] ?? 0) + 1;
     }
 
+    // Check whether the latest outgoing message in each conversation has been seen
+    final latestSeenMap = <String, bool>{};
+    try {
+      final mySentRows = await client
+          .from('messages')
+          .select('conversation_id, is_seen, created_at')
+          .inFilter('conversation_id', convIds)
+          .eq('sender_id', myId)
+          .order('created_at', ascending: false);
+      for (final m in mySentRows) {
+        final cid = m['conversation_id'].toString();
+        latestSeenMap.putIfAbsent(cid, () => m['is_seen'] == true);
+      }
+    } catch (_) {}
+
     return rows.map((row) {
       final cid = row['id'].toString();
       final isGroup = row['is_group'] == true;
@@ -394,6 +409,7 @@ class SupabaseService {
         row,
         otherUser: otherId != null ? profileMap[otherId] : null,
         unreadCount: unreadMap[cid] ?? 0,
+        lastMessageIsSeen: latestSeenMap[cid] ?? false,
       );
     }).toList();
   }

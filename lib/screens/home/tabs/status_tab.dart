@@ -8,6 +8,7 @@ import 'package:mi_chat_app/models/status_model.dart';
 import 'package:mi_chat_app/providers/auth_provider.dart';
 import 'package:mi_chat_app/providers/theme_provider.dart';
 import 'package:mi_chat_app/screens/chat/image_editor_screen.dart';
+import 'package:mi_chat_app/services/contacts_service.dart';
 import 'package:mi_chat_app/services/supabase_service.dart';
 import 'package:mi_chat_app/theme/app_theme.dart';
 import 'package:mi_chat_app/widgets/user_avatar.dart';
@@ -40,7 +41,17 @@ class _StatusTabState extends State<StatusTab> {
     setState(() => _loading = true);
     try {
       final list = await _service.fetchActiveStatuses();
-      if (mounted) setState(() => _statuses = list);
+      final saved = await ContactsService.instance.resolveSavedContacts();
+      final allowedUserIds = saved
+          .where((c) => c.isOnApp)
+          .map((c) => c.registeredUser!.id)
+          .toSet();
+      final myId = _service.currentUserId;
+
+      final filtered = list
+          .where((s) => s.userId == myId || allowedUserIds.contains(s.userId))
+          .toList();
+      if (mounted) setState(() => _statuses = filtered);
     } catch (_) {
     } finally {
       if (mounted) setState(() => _loading = false);

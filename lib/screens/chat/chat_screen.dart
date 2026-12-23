@@ -557,7 +557,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   if (_otherUserTyping) {
                     statusText = 'typing...';
                     statusColor = accent;
-                  } else if (user.showOnlineStatus && user.isOnline) {
+                  } else if (user.showOnlineStatus && user.isActuallyOnline) {
                     statusText = 'online';
                     statusColor = AppColors.secondary;
                   } else if (user.showLastSeen) {
@@ -571,7 +571,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         imageUrl: user.avatarUrl,
                         radius: 19,
                         showOnlineBadge: user.showOnlineStatus,
-                        isOnline: user.isOnline,
+                        isOnline: user.isActuallyOnline,
                       ),
                       const SizedBox(width: 11),
                       Expanded(

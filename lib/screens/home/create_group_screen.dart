@@ -3,11 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mi_chat_app/models/conversation_model.dart';
-import 'package:mi_chat_app/models/user_model.dart';
 import 'package:mi_chat_app/providers/chat_provider.dart';
 import 'package:mi_chat_app/providers/theme_provider.dart';
-import 'package:mi_chat_app/providers/user_provider.dart';
 import 'package:mi_chat_app/screens/chat/chat_screen.dart';
+import 'package:mi_chat_app/services/contacts_service.dart';
 import 'package:mi_chat_app/widgets/user_avatar.dart';
 import 'package:provider/provider.dart';
 
@@ -157,28 +156,46 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
             ),
           ),
           Expanded(
-            child: StreamBuilder<List<UserModel>>(
-              stream: context.read<UserProvider>().watchContacts(),
+            child: FutureBuilder<List<ResolvedContact>>(
+              future: ContactsService.instance.resolveSavedContacts(),
               builder: (context, snapshot) {
-                final users = snapshot.data ?? [];
-                if (users.isEmpty) {
-                  return const Center(child: Text('No contacts available.'));
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final registered = (snapshot.data ?? [])
+                    .where((c) => c.isOnApp)
+                    .toList();
+                if (registered.isEmpty) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'No saved MI Chat contacts yet. Add friends in the Contacts tab first!',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
                 }
                 return ListView.builder(
-                  itemCount: users.length,
+                  itemCount: registered.length,
                   itemBuilder: (context, i) {
-                    final u = users[i];
+                    final item = registered[i];
+                    final u = item.registeredUser!;
                     final selected = _selectedIds.contains(u.id);
                     return CheckboxListTile(
                       value: selected,
                       activeColor: accent,
                       secondary: UserAvatar(
-                        name: u.name,
+                        name: item.saved.name,
                         imageUrl: u.avatarUrl,
                         radius: 22,
                       ),
-                      title: Text(u.name),
-                      subtitle: Text(u.bio, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      title: Text(item.saved.name),
+                      subtitle: Text(
+                        item.saved.phone,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       onChanged: (v) {
                         setState(() {
                           if (v == true) {
