@@ -72,8 +72,12 @@ class AuthProvider extends ChangeNotifier {
       _errorMessage = e.message.replaceAll('email', 'mobile number');
       _setLoading(false);
       return false;
+    } on PostgrestException catch (e) {
+      _errorMessage = 'Database error: ${e.message}';
+      _setLoading(false);
+      return false;
     } catch (e) {
-      _errorMessage = 'Sign in failed. Please check your connection.';
+      _errorMessage = 'Sign in failed: $e';
       _setLoading(false);
       return false;
     }
@@ -103,8 +107,12 @@ class AuthProvider extends ChangeNotifier {
       _errorMessage = e.message.replaceAll('email', 'mobile number');
       _setLoading(false);
       return SignUpResult.failed;
+    } on PostgrestException catch (e) {
+      _errorMessage = 'Database error: ${e.message}';
+      _setLoading(false);
+      return SignUpResult.failed;
     } catch (e) {
-      _errorMessage = 'Sign up failed. Please try again.';
+      _errorMessage = 'Sign up failed: $e';
       _setLoading(false);
       return SignUpResult.failed;
     }
