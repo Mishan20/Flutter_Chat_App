@@ -42,8 +42,8 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'MI Chat',
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.lightTheme(themeProvider.preset),
+      darkTheme: AppTheme.darkTheme(themeProvider.preset),
       themeMode: themeProvider.themeMode,
       home: const SplashScreen(),
     );

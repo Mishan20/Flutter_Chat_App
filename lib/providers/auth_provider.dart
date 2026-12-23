@@ -57,19 +57,19 @@ class AuthProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<bool> signIn({
-    required String email,
+  Future<bool> signInWithPhone({
+    required String phone,
     required String password,
   }) async {
     _setLoading(true);
     _errorMessage = null;
     try {
-      await _service.signIn(email: email, password: password);
+      await _service.signInWithPhone(phone: phone, password: password);
       await loadMyProfile();
       _setLoading(false);
       return true;
     } on AuthException catch (e) {
-      _errorMessage = e.message;
+      _errorMessage = e.message.replaceAll('email', 'mobile number');
       _setLoading(false);
       return false;
     } catch (e) {
@@ -79,17 +79,17 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<SignUpResult> signUp({
+  Future<SignUpResult> signUpWithPhone({
     required String name,
-    required String email,
+    required String phone,
     required String password,
   }) async {
     _setLoading(true);
     _errorMessage = null;
     try {
-      final response = await _service.signUp(
+      final response = await _service.signUpWithPhone(
         name: name,
-        email: email,
+        phone: phone,
         password: password,
       );
       if (response.session != null) {
@@ -100,7 +100,7 @@ class AuthProvider extends ChangeNotifier {
       _setLoading(false);
       return SignUpResult.needsEmailVerification;
     } on AuthException catch (e) {
-      _errorMessage = e.message;
+      _errorMessage = e.message.replaceAll('email', 'mobile number');
       _setLoading(false);
       return SignUpResult.failed;
     } catch (e) {
@@ -113,10 +113,19 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> updateProfile({
     String? name,
     String? bio,
+    bool? showLastSeen,
+    bool? showOnlineStatus,
+    bool? showReadReceipts,
   }) async {
     _setLoading(true);
     try {
-      final updated = await _service.updateProfile(name: name, bio: bio);
+      final updated = await _service.updateProfile(
+        name: name,
+        bio: bio,
+        showLastSeen: showLastSeen,
+        showOnlineStatus: showOnlineStatus,
+        showReadReceipts: showReadReceipts,
+      );
       if (updated != null) {
         _profile = updated;
       }
@@ -132,7 +141,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> uploadAvatar(File imageFile) async {
     _setLoading(true);
     try {
-      final url = await _service.uploadImage(
+      final url = await _service.uploadMedia(
         file: imageFile,
         folder: 'avatars',
       );

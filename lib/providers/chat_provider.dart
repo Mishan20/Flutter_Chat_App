@@ -90,6 +90,22 @@ class ChatProvider extends ChangeNotifier {
     return convId;
   }
 
+  Future<String> createGroupConversation({
+    required String name,
+    String description = '',
+    File? avatarFile,
+    required List<String> memberIds,
+  }) async {
+    final convId = await _service.createGroupConversation(
+      name: name,
+      description: description,
+      avatarFile: avatarFile,
+      memberIds: memberIds,
+    );
+    await loadConversations();
+    return convId;
+  }
+
   Stream<List<MessageModel>> watchMessages(String conversationId) {
     return _service.watchMessages(conversationId);
   }
@@ -97,6 +113,7 @@ class ChatProvider extends ChangeNotifier {
   Future<bool> sendTextMessage({
     required String conversationId,
     required String text,
+    String? replyToId,
   }) async {
     if (text.trim().isEmpty) return false;
     _isSending = true;
@@ -105,6 +122,7 @@ class ChatProvider extends ChangeNotifier {
       await _service.sendTextMessage(
         conversationId: conversationId,
         text: text,
+        replyToId: replyToId,
       );
       return true;
     } catch (_) {
@@ -119,6 +137,7 @@ class ChatProvider extends ChangeNotifier {
     required String conversationId,
     required File imageFile,
     String caption = '',
+    String? replyToId,
   }) async {
     _isSending = true;
     notifyListeners();
@@ -127,6 +146,7 @@ class ChatProvider extends ChangeNotifier {
         conversationId: conversationId,
         imageFile: imageFile,
         caption: caption,
+        replyToId: replyToId,
       );
       return true;
     } catch (_) {
@@ -135,6 +155,34 @@ class ChatProvider extends ChangeNotifier {
       _isSending = false;
       notifyListeners();
     }
+  }
+
+  Future<bool> sendAudioMessage({
+    required String conversationId,
+    required File audioFile,
+    required int durationSec,
+    String? replyToId,
+  }) async {
+    _isSending = true;
+    notifyListeners();
+    try {
+      await _service.sendAudioMessage(
+        conversationId: conversationId,
+        audioFile: audioFile,
+        durationSec: durationSec,
+        replyToId: replyToId,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _isSending = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleReaction(MessageModel message, String emoji) async {
+    await _service.toggleReaction(message: message, emoji: emoji);
   }
 
   Future<void> markAsSeen(String conversationId) async {

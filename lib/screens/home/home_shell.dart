@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:mi_chat_app/providers/chat_provider.dart';
+import 'package:mi_chat_app/providers/theme_provider.dart';
 import 'package:mi_chat_app/providers/user_provider.dart';
 import 'package:mi_chat_app/screens/home/tabs/contacts_tab.dart';
 import 'package:mi_chat_app/screens/home/tabs/conversations_tab.dart';
 import 'package:mi_chat_app/screens/home/tabs/profile_tab.dart';
+import 'package:mi_chat_app/screens/home/tabs/status_tab.dart';
 import 'package:mi_chat_app/services/update_service.dart';
+import 'package:mi_chat_app/widgets/biometric_lock_screen.dart';
 import 'package:mi_chat_app/widgets/update_dialog.dart';
 import 'package:provider/provider.dart';
 
@@ -38,9 +41,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (release != null && mounted) {
         await showUpdateDialog(context, release);
       }
-    } catch (_) {
-      // Silently ignore background update check failures
-    }
+    } catch (_) {}
   }
 
   @override
@@ -52,17 +53,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final userProvider = context.read<UserProvider>();
+    final themeProvider = context.read<ThemeProvider>();
     if (state == AppLifecycleState.resumed) {
       userProvider.updateOnlineStatus(true);
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached ||
-        state == AppLifecycleState.inactive) {
+    } else if (state == AppLifecycleState.paused) {
+      userProvider.updateOnlineStatus(false);
+      themeProvider.lockApp();
+    } else if (state == AppLifecycleState.detached) {
       userProvider.updateOnlineStatus(false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final themeProvider = context.watch<ThemeProvider>();
+
+    if (themeProvider.isLocked) {
+      return BiometricLockScreen(
+        onUnlocked: themeProvider.unlockApp,
+      );
+    }
+
     final totalUnread = context
         .watch<ChatProvider>()
         .conversations
@@ -70,8 +81,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     final pages = [
       ConversationsTab(
-        onStartNewChat: () => setState(() => _currentIndex = 1),
+        onStartNewChat: () => setState(() => _currentIndex = 2),
       ),
+      const StatusTab(),
       const ContactsTab(),
       const ProfileTab(),
     ];
@@ -86,7 +98,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           border: Border(
             top: BorderSide(
               color: Theme.of(context).dividerTheme.color ?? Colors.transparent,
-              width: 0.8,
+              width: 0.7,
             ),
           ),
         ),
@@ -99,14 +111,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               icon: Badge(
                 isLabelVisible: totalUnread > 0,
                 label: Text(totalUnread > 99 ? '99+' : '$totalUnread'),
-                child: const Icon(Icons.chat_bubble_outline_rounded),
+                child: const Icon(Icons.chat_outlined),
               ),
               selectedIcon: Badge(
                 isLabelVisible: totalUnread > 0,
                 label: Text(totalUnread > 99 ? '99+' : '$totalUnread'),
-                child: const Icon(Icons.chat_bubble_rounded),
+                child: const Icon(Icons.chat_rounded),
               ),
               label: 'Chats',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.track_changes_outlined),
+              selectedIcon: Icon(Icons.track_changes_rounded),
+              label: 'Updates',
             ),
             const NavigationDestination(
               icon: Icon(Icons.people_outline_rounded),
@@ -114,9 +131,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               label: 'Contacts',
             ),
             const NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: 'Profile',
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings_rounded),
+              label: 'Settings',
             ),
           ],
         ),

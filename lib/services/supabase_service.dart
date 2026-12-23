@@ -4,6 +4,7 @@ import 'package:logger/logger.dart';
 import 'package:mi_chat_app/config/supabase_config.dart';
 import 'package:mi_chat_app/models/conversation_model.dart';
 import 'package:mi_chat_app/models/message_model.dart';
+import 'package:mi_chat_app/models/status_model.dart';
 import 'package:mi_chat_app/models/user_model.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -24,40 +25,68 @@ class SupabaseService {
   Stream<AuthState> get authStateChanges => client.auth.onAuthStateChange;
 
   // ---------------------------------------------------------------------------
-  // AUTH
+  // AUTH (Mobile Number + Password - Zero SMS cost, instant Supabase Auth!)
   // ---------------------------------------------------------------------------
 
-  Future<AuthResponse> signUp({
+  String normalizePhone(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^\d+]'), '');
+    if (digits.startsWith('+')) return digits;
+    if (digits.startsWith('0') && digits.length == 10) {
+      // Default Sri Lanka (+94) normalization for local 07XXXXXXXX numbers
+      return '+94${digits.substring(1)}';
+    }
+    return '+$digits';
+  }
+
+  String _phoneToSyntheticEmail(String normalizedPhone) {
+    final cleanDigits = normalizedPhone.replaceAll(RegExp(r'[^\d]'), '');
+    return '$cleanDigits@phone.michat.app';
+  }
+
+  Future<AuthResponse> signUpWithPhone({
     required String name,
-    required String email,
+    required String phone,
     required String password,
   }) async {
+    final normalized = normalizePhone(phone);
+    final syntheticEmail = _phoneToSyntheticEmail(normalized);
+
     final response = await client.auth.signUp(
-      email: email.trim(),
+      email: syntheticEmail,
       password: password,
-      data: {'name': name.trim()},
+      data: {
+        'name': name.trim(),
+        'phone': normalized,
+      },
     );
 
     if (response.user != null && response.session != null) {
       await ensureProfileExists(
         user: response.user!,
         fallbackName: name.trim(),
+        fallbackPhone: normalized,
       );
     }
     return response;
   }
 
-  Future<AuthResponse> signIn({
-    required String email,
+  Future<AuthResponse> signInWithPhone({
+    required String phone,
     required String password,
   }) async {
+    final normalized = normalizePhone(phone);
+    final syntheticEmail = _phoneToSyntheticEmail(normalized);
+
     final response = await client.auth.signInWithPassword(
-      email: email.trim(),
+      email: syntheticEmail,
       password: password,
     );
 
     if (response.user != null) {
-      await ensureProfileExists(user: response.user!);
+      await ensureProfileExists(
+        user: response.user!,
+        fallbackPhone: normalized,
+      );
       await updateOnlineStatus(true);
     }
     return response;
@@ -73,10 +102,12 @@ class SupabaseService {
   Future<void> ensureProfileExists({
     required User user,
     String? fallbackName,
+    String? fallbackPhone,
   }) async {
+    final phone = fallbackPhone ?? user.userMetadata?['phone']?.toString() ?? '';
     final existing = await client
         .from('profiles')
-        .select('id')
+        .select('id, phone')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -84,21 +115,24 @@ class SupabaseService {
       final name = fallbackName?.isNotEmpty == true
           ? fallbackName!
           : (user.userMetadata?['name']?.toString() ??
-              user.email?.split('@').first ??
-              'User');
+              (phone.isNotEmpty ? phone : 'User'));
       await client.from('profiles').insert({
         'id': user.id,
         'email': user.email ?? '',
+        if (phone.isNotEmpty) 'phone': phone,
         'name': name,
         'avatar_url': user.userMetadata?['avatar_url']?.toString() ?? '',
         'is_online': true,
         'last_seen': DateTime.now().toUtc().toIso8601String(),
       });
+    } else if (phone.isNotEmpty &&
+        (existing['phone'] == null || existing['phone'].toString().isEmpty)) {
+      await client.from('profiles').update({'phone': phone}).eq('id', user.id);
     }
   }
 
   // ---------------------------------------------------------------------------
-  // PROFILES / USERS
+  // PROFILES / PRIVACY
   // ---------------------------------------------------------------------------
 
   Future<UserModel?> getProfile(String userId) async {
@@ -132,6 +166,11 @@ class SupabaseService {
             .toList());
   }
 
+  Future<List<UserModel>> fetchAllProfiles() async {
+    final rows = await client.from('profiles').select().order('name');
+    return rows.map(UserModel.fromJson).toList();
+  }
+
   Future<void> updateOnlineStatus(bool isOnline) async {
     final myId = currentUserId;
     if (myId == null) return;
@@ -149,6 +188,9 @@ class SupabaseService {
     String? name,
     String? bio,
     String? avatarUrl,
+    bool? showLastSeen,
+    bool? showOnlineStatus,
+    bool? showReadReceipts,
   }) async {
     final myId = currentUserId;
     if (myId == null) return null;
@@ -159,6 +201,9 @@ class SupabaseService {
     if (name != null) updates['name'] = name.trim();
     if (bio != null) updates['bio'] = bio.trim();
     if (avatarUrl != null) updates['avatar_url'] = avatarUrl;
+    if (showLastSeen != null) updates['show_last_seen'] = showLastSeen;
+    if (showOnlineStatus != null) updates['show_online_status'] = showOnlineStatus;
+    if (showReadReceipts != null) updates['show_read_receipts'] = showReadReceipts;
 
     final data = await client
         .from('profiles')
@@ -170,18 +215,25 @@ class SupabaseService {
   }
 
   // ---------------------------------------------------------------------------
-  // STORAGE (AVATARS & CHAT IMAGES)
+  // STORAGE (AVATARS, IMAGES, VOICE NOTES, STATUSES)
   // ---------------------------------------------------------------------------
 
-  Future<String> uploadImage({
+  Future<String> uploadMedia({
     required File file,
-    required String folder, // 'avatars' | 'messages'
+    required String folder, // 'avatars' | 'messages' | 'audio' | 'statuses'
+    String? contentType,
   }) async {
     final myId = currentUserId;
     if (myId == null) throw Exception('Not authenticated');
 
     final ext = file.path.split('.').last.toLowerCase();
-    final safeExt = (ext == 'png' || ext == 'webp' || ext == 'gif') ? ext : 'jpg';
+    final isAudio = folder == 'audio';
+    final safeExt = isAudio
+        ? (ext == 'm4a' || ext == 'aac' || ext == 'mp3' || ext == 'wav'
+            ? ext
+            : 'm4a')
+        : (ext == 'png' || ext == 'webp' || ext == 'gif' ? ext : 'jpg');
+
     final path =
         '$myId/$folder/${DateTime.now().millisecondsSinceEpoch}.$safeExt';
 
@@ -190,7 +242,8 @@ class SupabaseService {
           file,
           fileOptions: FileOptions(
             upsert: true,
-            contentType: 'image/$safeExt',
+            contentType:
+                contentType ?? (isAudio ? 'audio/$safeExt' : 'image/$safeExt'),
           ),
         );
 
@@ -198,7 +251,7 @@ class SupabaseService {
   }
 
   // ---------------------------------------------------------------------------
-  // CONVERSATIONS
+  // CONVERSATIONS & GROUPS
   // ---------------------------------------------------------------------------
 
   Future<String> getOrCreateConversation(String otherUserId) async {
@@ -209,35 +262,111 @@ class SupabaseService {
     return result.toString();
   }
 
+  Future<String> createGroupConversation({
+    required String name,
+    String description = '',
+    File? avatarFile,
+    required List<String> memberIds,
+  }) async {
+    String avatarUrl = '';
+    if (avatarFile != null) {
+      avatarUrl = await uploadMedia(file: avatarFile, folder: 'avatars');
+    }
+
+    final result = await client.rpc(
+      'create_group_conversation',
+      params: {
+        'p_name': name.trim(),
+        'p_description': description.trim(),
+        'p_avatar_url': avatarUrl,
+        'p_member_ids': memberIds,
+      },
+    );
+    return result.toString();
+  }
+
+  Future<List<UserModel>> getGroupMembers(String conversationId) async {
+    final rows = await client
+        .from('conversation_participants')
+        .select('user_id')
+        .eq('conversation_id', conversationId);
+    final ids = rows.map((r) => r['user_id'].toString()).toList();
+    if (ids.isEmpty) return [];
+    final profiles =
+        await client.from('profiles').select().inFilter('id', ids);
+    return profiles.map(UserModel.fromJson).toList();
+  }
+
   Future<List<ConversationModel>> fetchConversations() async {
     final myId = currentUserId;
     if (myId == null) return [];
 
-    final rows = await client
+    // Direct conversations
+    final directRows = await client
         .from('conversations')
         .select()
-        .or('user1_id.eq.$myId,user2_id.eq.$myId')
-        .order('last_message_at', ascending: false);
+        .or('user1_id.eq.$myId,user2_id.eq.$myId');
 
-    if (rows.isEmpty) return [];
+    // Group conversations (where user is a participant)
+    List<Map<String, dynamic>> groupRows = [];
+    try {
+      final participations = await client
+          .from('conversation_participants')
+          .select('conversation_id')
+          .eq('user_id', myId);
+      final groupIds = participations
+          .map((p) => p['conversation_id'].toString())
+          .toList();
+      if (groupIds.isNotEmpty) {
+        final fetched = await client
+            .from('conversations')
+            .select()
+            .inFilter('id', groupIds);
+        groupRows = List<Map<String, dynamic>>.from(fetched);
+      }
+    } catch (e) {
+      // Table might not exist yet if v2 SQL hasn't been run
+      _logger.w('Group fetch skipped: $e');
+    }
+
+    final byId = <String, Map<String, dynamic>>{};
+    for (final r in directRows) {
+      byId[r['id'].toString()] = r;
+    }
+    for (final r in groupRows) {
+      byId[r['id'].toString()] = r;
+    }
+
+    if (byId.isEmpty) return [];
+
+    final rows = byId.values.toList()
+      ..sort((a, b) {
+        final da = DateTime.tryParse(a['last_message_at']?.toString() ?? '') ??
+            DateTime(2000);
+        final db = DateTime.tryParse(b['last_message_at']?.toString() ?? '') ??
+            DateTime(2000);
+        return db.compareTo(da);
+      });
 
     final otherIds = rows
+        .where((r) => r['is_group'] != true)
         .map((r) => r['user1_id'] == myId
-            ? r['user2_id'].toString()
-            : r['user1_id'].toString())
+            ? r['user2_id']?.toString()
+            : r['user1_id']?.toString())
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
         .toSet()
         .toList();
 
-    final profilesData = await client
-        .from('profiles')
-        .select()
-        .inFilter('id', otherIds);
+    final profileMap = <String, UserModel>{};
+    if (otherIds.isNotEmpty) {
+      final profilesData =
+          await client.from('profiles').select().inFilter('id', otherIds);
+      for (final p in profilesData) {
+        profileMap[p['id'].toString()] = UserModel.fromJson(p);
+      }
+    }
 
-    final profileMap = <String, UserModel>{
-      for (final p in profilesData) p['id'].toString(): UserModel.fromJson(p),
-    };
-
-    // Fetch unread counts in one query
     final convIds = rows.map((r) => r['id'].toString()).toList();
     final unreadRows = await client
         .from('messages')
@@ -254,19 +383,22 @@ class SupabaseService {
 
     return rows.map((row) {
       final cid = row['id'].toString();
-      final otherId = row['user1_id'] == myId
-          ? row['user2_id'].toString()
-          : row['user1_id'].toString();
+      final isGroup = row['is_group'] == true;
+      final otherId = isGroup
+          ? null
+          : (row['user1_id'] == myId
+              ? row['user2_id']?.toString()
+              : row['user1_id']?.toString());
       return ConversationModel.fromJson(
         row,
-        otherUser: profileMap[otherId],
+        otherUser: otherId != null ? profileMap[otherId] : null,
         unreadCount: unreadMap[cid] ?? 0,
       );
     }).toList();
   }
 
   // ---------------------------------------------------------------------------
-  // MESSAGES
+  // MESSAGES (Text, Image, Voice Note, Reply, Reactions, Delete)
   // ---------------------------------------------------------------------------
 
   Stream<List<MessageModel>> watchMessages(String conversationId) {
@@ -281,6 +413,7 @@ class SupabaseService {
   Future<void> sendTextMessage({
     required String conversationId,
     required String text,
+    String? replyToId,
   }) async {
     final myId = currentUserId;
     if (myId == null) return;
@@ -292,6 +425,7 @@ class SupabaseService {
       'sender_id': myId,
       'content': trimmed,
       'message_type': 'text',
+      if (replyToId != null) 'reply_to_id': replyToId,
     });
   }
 
@@ -299,11 +433,12 @@ class SupabaseService {
     required String conversationId,
     required File imageFile,
     String caption = '',
+    String? replyToId,
   }) async {
     final myId = currentUserId;
     if (myId == null) return;
 
-    final imageUrl = await uploadImage(file: imageFile, folder: 'messages');
+    final imageUrl = await uploadMedia(file: imageFile, folder: 'messages');
 
     await client.from('messages').insert({
       'conversation_id': conversationId,
@@ -311,7 +446,54 @@ class SupabaseService {
       'content': caption.trim(),
       'message_type': 'image',
       'image_url': imageUrl,
+      if (replyToId != null) 'reply_to_id': replyToId,
     });
+  }
+
+  Future<void> sendAudioMessage({
+    required String conversationId,
+    required File audioFile,
+    required int durationSec,
+    String? replyToId,
+  }) async {
+    final myId = currentUserId;
+    if (myId == null) return;
+
+    final audioUrl = await uploadMedia(
+      file: audioFile,
+      folder: 'audio',
+      contentType: 'audio/m4a',
+    );
+
+    await client.from('messages').insert({
+      'conversation_id': conversationId,
+      'sender_id': myId,
+      'content': 'Voice message',
+      'message_type': 'audio',
+      'audio_url': audioUrl,
+      'audio_duration_sec': durationSec,
+      if (replyToId != null) 'reply_to_id': replyToId,
+    });
+  }
+
+  Future<void> toggleReaction({
+    required MessageModel message,
+    required String emoji,
+  }) async {
+    final myId = currentUserId;
+    if (myId == null) return;
+
+    final updated = Map<String, String>.from(message.reactions);
+    if (updated[myId] == emoji) {
+      updated.remove(myId);
+    } else {
+      updated[myId] = emoji;
+    }
+
+    await client
+        .from('messages')
+        .update({'reactions': updated})
+        .eq('id', message.id);
   }
 
   Future<void> markMessagesAsSeen(String conversationId) async {
@@ -337,7 +519,80 @@ class SupabaseService {
   }
 
   // ---------------------------------------------------------------------------
-  // TYPING INDICATOR (Supabase Realtime Broadcast - zero DB writes!)
+  // STATUSES / STORIES (24h updates)
+  // ---------------------------------------------------------------------------
+
+  Future<List<StatusModel>> fetchActiveStatuses() async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final rows = await client
+        .from('statuses')
+        .select()
+        .gt('expires_at', nowIso)
+        .order('created_at', ascending: false);
+
+    if (rows.isEmpty) return [];
+
+    final userIds = rows.map((r) => r['user_id'].toString()).toSet().toList();
+    final profiles =
+        await client.from('profiles').select().inFilter('id', userIds);
+    final profileMap = <String, UserModel>{
+      for (final p in profiles) p['id'].toString(): UserModel.fromJson(p),
+    };
+
+    return rows
+        .map((r) => StatusModel.fromJson(
+              r,
+              user: profileMap[r['user_id'].toString()],
+            ))
+        .toList();
+  }
+
+  Future<void> createTextStatus({
+    required String text,
+    required String bgColorHex,
+  }) async {
+    final myId = currentUserId;
+    if (myId == null) return;
+    await client.from('statuses').insert({
+      'user_id': myId,
+      'media_type': 'text',
+      'text_content': text.trim(),
+      'bg_color': bgColorHex,
+    });
+  }
+
+  Future<void> createImageStatus({
+    required File imageFile,
+    String caption = '',
+  }) async {
+    final myId = currentUserId;
+    if (myId == null) return;
+    final url = await uploadMedia(file: imageFile, folder: 'statuses');
+    await client.from('statuses').insert({
+      'user_id': myId,
+      'media_type': 'image',
+      'text_content': caption.trim(),
+      'image_url': url,
+    });
+  }
+
+  Future<void> markStatusViewed(StatusModel status) async {
+    final myId = currentUserId;
+    if (myId == null || status.userId == myId) return;
+    if (status.viewerIds.contains(myId)) return;
+    final updated = [...status.viewerIds, myId];
+    await client
+        .from('statuses')
+        .update({'viewer_ids': updated})
+        .eq('id', status.id);
+  }
+
+  Future<void> deleteStatus(String statusId) async {
+    await client.from('statuses').delete().eq('id', statusId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // TYPING INDICATOR (Supabase Realtime Broadcast)
   // ---------------------------------------------------------------------------
 
   RealtimeChannel subscribeToTyping({

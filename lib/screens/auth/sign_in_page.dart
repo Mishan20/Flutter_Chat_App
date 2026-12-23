@@ -16,7 +16,7 @@ class SignInPage extends StatefulWidget {
 class _SignInPageState extends State<SignInPage> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
   bool _isSignUp = false;
@@ -25,7 +25,7 @@ class _SignInPageState extends State<SignInPage> {
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
@@ -47,9 +47,9 @@ class _SignInPageState extends State<SignInPage> {
 
     final auth = context.read<AuthProvider>();
     if (_isSignUp) {
-      final result = await auth.signUp(
+      final result = await auth.signUpWithPhone(
         name: _nameCtrl.text,
-        email: _emailCtrl.text,
+        phone: _phoneCtrl.text,
         password: _passwordCtrl.text,
       );
       if (!mounted) return;
@@ -61,7 +61,7 @@ class _SignInPageState extends State<SignInPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Account created! Check your email to verify, then sign in.',
+              'Account created! Turn OFF "Confirm email" in Supabase Auth settings to sign in instantly.',
             ),
           ),
         );
@@ -72,8 +72,8 @@ class _SignInPageState extends State<SignInPage> {
         );
       }
     } else {
-      final ok = await auth.signIn(
-        email: _emailCtrl.text,
+      final ok = await auth.signInWithPhone(
+        phone: _phoneCtrl.text,
         password: _passwordCtrl.text,
       );
       if (!mounted) return;
@@ -93,6 +93,7 @@ class _SignInPageState extends State<SignInPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final themeProvider = context.watch<ThemeProvider>();
+    final accent = themeProvider.accentColor;
     final auth = context.watch<AuthProvider>();
 
     return Scaffold(
@@ -102,8 +103,8 @@ class _SignInPageState extends State<SignInPage> {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: isDark
-                ? const [Color(0xFF0B0F19), Color(0xFF141B2D)]
-                : const [Color(0xFFF6F7FB), Color(0xFFE8EDFF)],
+                ? const [Color(0xFF0B141A), Color(0xFF11222C)]
+                : const [Color(0xFFF0F4F8), Color(0xFFE0F7EF)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -117,27 +118,30 @@ class _SignInPageState extends State<SignInPage> {
                   alignment: Alignment.centerRight,
                   child: IconButton.filledTonal(
                     onPressed: themeProvider.toggleTheme,
-                    tooltip: isDark ? 'Switch to light mode' : 'Switch to dark mode',
+                    tooltip:
+                        isDark ? 'Switch to light mode' : 'Switch to dark mode',
                     icon: Icon(
-                      isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                      isDark
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
                     ),
                   ),
                 ),
                 const SizedBox(height: 12),
                 Container(
-                  width: 72,
-                  height: 72,
+                  width: 78,
+                  height: 78,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppColors.primary, AppColors.accent],
+                    gradient: LinearGradient(
+                      colors: [accent, AppColors.secondary],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.35),
+                        color: accent.withValues(alpha: 0.35),
                         blurRadius: 20,
                         offset: const Offset(0, 8),
                       ),
@@ -150,18 +154,19 @@ class _SignInPageState extends State<SignInPage> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  _isSignUp ? 'Create Account' : 'Welcome Back',
+                  _isSignUp ? 'Create Account' : 'Welcome to MI Chat',
                   style: const TextStyle(
-                    fontSize: 28,
+                    fontSize: 27,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -0.6,
+                    letterSpacing: -0.5,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   _isSignUp
-                      ? 'Sign up to start chatting with friends'
-                      : 'Sign in to continue to MI Chat',
+                      ? 'Register with your mobile number to start chatting'
+                      : 'Sign in with your mobile number',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,
                     color: isDark
@@ -169,32 +174,6 @@ class _SignInPageState extends State<SignInPage> {
                         : AppColors.lightTextMuted,
                   ),
                 ),
-                if (!SupabaseConfig.isConfigured) ...[
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: isDark ? 0.14 : 0.18),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: Colors.amber.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline_rounded, color: Colors.amber),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Supabase setup needed: add your URL & Anon Key in lib/config/supabase_config.dart and run supabase/schema.sql.',
-                            style: TextStyle(fontSize: 12.5, height: 1.4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 24),
                 Card(
                   child: Padding(
@@ -213,7 +192,8 @@ class _SignInPageState extends State<SignInPage> {
                                 prefixIcon: Icon(Icons.person_outline_rounded),
                               ),
                               validator: (v) {
-                                if (_isSignUp && (v == null || v.trim().length < 2)) {
+                                if (_isSignUp &&
+                                    (v == null || v.trim().length < 2)) {
                                   return 'Enter your name';
                                 }
                                 return null;
@@ -222,15 +202,18 @@ class _SignInPageState extends State<SignInPage> {
                             const SizedBox(height: 14),
                           ],
                           TextFormField(
-                            controller: _emailCtrl,
-                            keyboardType: TextInputType.emailAddress,
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
                             decoration: const InputDecoration(
-                              labelText: 'Email Address',
-                              prefixIcon: Icon(Icons.email_outlined),
+                              labelText: 'Mobile Number',
+                              hintText: '0771234567 or +94771234567',
+                              prefixIcon: Icon(Icons.phone_android_rounded),
                             ),
                             validator: (v) {
-                              if (v == null || !v.contains('@')) {
-                                return 'Enter a valid email address';
+                              final digits =
+                                  (v ?? '').replaceAll(RegExp(r'[^\d]'), '');
+                              if (digits.length < 9 || digits.length > 15) {
+                                return 'Enter a valid mobile number';
                               }
                               return null;
                             },
@@ -241,7 +224,8 @@ class _SignInPageState extends State<SignInPage> {
                             obscureText: _obscurePassword,
                             decoration: InputDecoration(
                               labelText: 'Password',
-                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              prefixIcon:
+                                  const Icon(Icons.lock_outline_rounded),
                               suffixIcon: IconButton(
                                 onPressed: () => setState(
                                     () => _obscurePassword = !_obscurePassword),
@@ -265,10 +249,10 @@ class _SignInPageState extends State<SignInPage> {
                             child: FilledButton(
                               onPressed: auth.isLoading ? null : _submit,
                               style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.primary,
+                                backgroundColor: accent,
                                 foregroundColor: Colors.white,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(24),
                                 ),
                               ),
                               child: auth.isLoading

@@ -97,6 +97,7 @@ class _ContactsTabState extends State<ContactsTab> {
                 final users = (snapshot.data ?? []).where((u) {
                   if (_query.isEmpty) return true;
                   return u.name.toLowerCase().contains(_query) ||
+                      u.phone.toLowerCase().contains(_query) ||
                       u.email.toLowerCase().contains(_query);
                 }).toList();
 

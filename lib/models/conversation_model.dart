@@ -2,10 +2,15 @@ import 'package:mi_chat_app/models/user_model.dart';
 
 class ConversationModel {
   final String id;
-  final String user1Id;
-  final String user2Id;
+  final String? user1Id;
+  final String? user2Id;
+  final bool isGroup;
+  final String? groupName;
+  final String groupAvatarUrl;
+  final String groupDescription;
+  final String? createdBy;
   final String lastMessage;
-  final String lastMessageType; // 'text' | 'image'
+  final String lastMessageType; // 'text' | 'image' | 'audio'
   final String? lastMessageSenderId;
   final DateTime lastMessageAt;
   final UserModel? otherUser;
@@ -13,8 +18,13 @@ class ConversationModel {
 
   const ConversationModel({
     required this.id,
-    required this.user1Id,
-    required this.user2Id,
+    this.user1Id,
+    this.user2Id,
+    this.isGroup = false,
+    this.groupName,
+    this.groupAvatarUrl = '',
+    this.groupDescription = '',
+    this.createdBy,
     this.lastMessage = '',
     this.lastMessageType = 'text',
     this.lastMessageSenderId,
@@ -23,6 +33,12 @@ class ConversationModel {
     this.unreadCount = 0,
   });
 
+  String get displayName =>
+      isGroup ? (groupName?.isNotEmpty == true ? groupName! : 'Group') : (otherUser?.name ?? 'User');
+
+  String get displayAvatar =>
+      isGroup ? groupAvatarUrl : (otherUser?.avatarUrl ?? '');
+
   factory ConversationModel.fromJson(
     Map<String, dynamic> json, {
     UserModel? otherUser,
@@ -30,8 +46,13 @@ class ConversationModel {
   }) {
     return ConversationModel(
       id: (json['id'] ?? '').toString(),
-      user1Id: (json['user1_id'] ?? '').toString(),
-      user2Id: (json['user2_id'] ?? '').toString(),
+      user1Id: json['user1_id']?.toString(),
+      user2Id: json['user2_id']?.toString(),
+      isGroup: json['is_group'] == true,
+      groupName: json['group_name']?.toString(),
+      groupAvatarUrl: (json['group_avatar_url'] ?? '').toString(),
+      groupDescription: (json['group_description'] ?? '').toString(),
+      createdBy: json['created_by']?.toString(),
       lastMessage: (json['last_message'] ?? '').toString(),
       lastMessageType: (json['last_message_type'] ?? 'text').toString(),
       lastMessageSenderId: json['last_message_sender_id']?.toString(),
@@ -44,22 +65,5 @@ class ConversationModel {
     );
   }
 
-  String otherUserId(String myId) => user1Id == myId ? user2Id : user1Id;
-
-  ConversationModel copyWith({
-    UserModel? otherUser,
-    int? unreadCount,
-  }) {
-    return ConversationModel(
-      id: id,
-      user1Id: user1Id,
-      user2Id: user2Id,
-      lastMessage: lastMessage,
-      lastMessageType: lastMessageType,
-      lastMessageSenderId: lastMessageSenderId,
-      lastMessageAt: lastMessageAt,
-      otherUser: otherUser ?? this.otherUser,
-      unreadCount: unreadCount ?? this.unreadCount,
-    );
-  }
+  String otherUserId(String myId) => user1Id == myId ? (user2Id ?? '') : (user1Id ?? '');
 }
