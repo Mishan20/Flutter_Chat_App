@@ -169,8 +169,9 @@ class _ChatScreenState extends State<ChatScreen> {
           replyToId: replyId,
         );
     if (!ok && mounted) {
+      final err = context.read<ChatProvider>().lastError;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to send message.')),
+        SnackBar(content: Text(err ?? 'Failed to send message.')),
       );
     }
   }

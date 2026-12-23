@@ -19,6 +19,9 @@ class ChatProvider extends ChangeNotifier {
   bool _isSending = false;
   bool get isSending => _isSending;
 
+  String? _lastError;
+  String? get lastError => _lastError;
+
   RealtimeChannel? _conversationsChannel;
   RealtimeChannel? _messagesRefreshChannel;
   RealtimeChannel? _profilesChannel;
@@ -117,6 +120,7 @@ class ChatProvider extends ChangeNotifier {
   }) async {
     if (text.trim().isEmpty) return false;
     _isSending = true;
+    _lastError = null;
     notifyListeners();
     try {
       await _service.sendTextMessage(
@@ -125,7 +129,11 @@ class ChatProvider extends ChangeNotifier {
         replyToId: replyToId,
       );
       return true;
-    } catch (_) {
+    } on PostgrestException catch (e) {
+      _lastError = e.message;
+      return false;
+    } catch (e) {
+      _lastError = e.toString();
       return false;
     } finally {
       _isSending = false;
@@ -140,6 +148,7 @@ class ChatProvider extends ChangeNotifier {
     String? replyToId,
   }) async {
     _isSending = true;
+    _lastError = null;
     notifyListeners();
     try {
       await _service.sendImageMessage(
@@ -149,7 +158,11 @@ class ChatProvider extends ChangeNotifier {
         replyToId: replyToId,
       );
       return true;
-    } catch (_) {
+    } on PostgrestException catch (e) {
+      _lastError = e.message;
+      return false;
+    } catch (e) {
+      _lastError = e.toString();
       return false;
     } finally {
       _isSending = false;
@@ -164,6 +177,7 @@ class ChatProvider extends ChangeNotifier {
     String? replyToId,
   }) async {
     _isSending = true;
+    _lastError = null;
     notifyListeners();
     try {
       await _service.sendAudioMessage(
@@ -173,7 +187,11 @@ class ChatProvider extends ChangeNotifier {
         replyToId: replyToId,
       );
       return true;
-    } catch (_) {
+    } on PostgrestException catch (e) {
+      _lastError = e.message;
+      return false;
+    } catch (e) {
+      _lastError = e.toString();
       return false;
     } finally {
       _isSending = false;

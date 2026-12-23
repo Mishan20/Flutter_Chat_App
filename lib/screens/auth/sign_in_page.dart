@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:mi_chat_app/config/supabase_config.dart';
 import 'package:mi_chat_app/providers/auth_provider.dart';
 import 'package:mi_chat_app/providers/theme_provider.dart';
 import 'package:mi_chat_app/screens/home/home_shell.dart';
 import 'package:mi_chat_app/theme/app_theme.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SignInPage extends StatefulWidget {
   const SignInPage({super.key});
@@ -14,13 +16,112 @@ class SignInPage extends StatefulWidget {
 }
 
 class _SignInPageState extends State<SignInPage> {
+  static const String _savedPhoneKey = 'mi_chat_saved_phone';
+  static const String _savedPassKey = 'mi_chat_saved_pass';
+
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _localAuth = LocalAuthentication();
 
   bool _isSignUp = false;
   bool _obscurePassword = true;
+  bool _hasSavedBiometricLogin = false;
+  String _savedPhone = '';
+  bool _biometricBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedBiometricState();
+  }
+
+  Future<void> _loadSavedBiometricState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final phone = prefs.getString(_savedPhoneKey) ?? '';
+    final pass = prefs.getString(_savedPassKey) ?? '';
+    if (mounted) {
+      setState(() {
+        _savedPhone = phone;
+        _hasSavedBiometricLogin = phone.isNotEmpty && pass.isNotEmpty;
+        if (phone.isNotEmpty && _phoneCtrl.text.isEmpty) {
+          _phoneCtrl.text = phone;
+        }
+      });
+    }
+  }
+
+  Future<void> _saveCredentialsForBiometrics(String phone, String pass) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_savedPhoneKey, phone.trim());
+    await prefs.setString(_savedPassKey, pass);
+  }
+
+  Future<void> _loginWithBiometrics() async {
+    if (_biometricBusy) return;
+    if (!_hasSavedBiometricLogin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Sign in once with your mobile number & password to enable quick Face ID / Fingerprint login.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _biometricBusy = true);
+    try {
+      final supported = await _localAuth.canCheckBiometrics ||
+          await _localAuth.isDeviceSupported();
+      if (!supported) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Biometric login is not supported on this device.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      final didAuth = await _localAuth.authenticate(
+        localizedReason: 'Sign in to MI Chat as $_savedPhone',
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
+      );
+      if (!didAuth || !mounted) return;
+
+      final prefs = await SharedPreferences.getInstance();
+      final phone = prefs.getString(_savedPhoneKey) ?? '';
+      final pass = prefs.getString(_savedPassKey) ?? '';
+
+      final auth = context.read<AuthProvider>();
+      final ok = await auth.signInWithPhone(phone: phone, password: pass);
+      if (!mounted) return;
+      if (ok) {
+        context.read<ThemeProvider>().unlockApp();
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const HomeShell()),
+        );
+      } else if (auth.errorMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Biometric login failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _biometricBusy = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -54,6 +155,9 @@ class _SignInPageState extends State<SignInPage> {
       );
       if (!mounted) return;
       if (result == SignUpResult.signedIn) {
+        await _saveCredentialsForBiometrics(_phoneCtrl.text, _passwordCtrl.text);
+        if (!mounted) return;
+        context.read<ThemeProvider>().unlockApp();
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const HomeShell()),
         );
@@ -78,6 +182,9 @@ class _SignInPageState extends State<SignInPage> {
       );
       if (!mounted) return;
       if (ok) {
+        await _saveCredentialsForBiometrics(_phoneCtrl.text, _passwordCtrl.text);
+        if (!mounted) return;
+        context.read<ThemeProvider>().unlockApp();
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (_) => const HomeShell()),
         );
@@ -127,7 +234,7 @@ class _SignInPageState extends State<SignInPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Container(
                   width: 78,
                   height: 78,
@@ -152,7 +259,7 @@ class _SignInPageState extends State<SignInPage> {
                     fit: BoxFit.contain,
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 Text(
                   _isSignUp ? 'Create Account' : 'Welcome to MI Chat',
                   style: const TextStyle(
@@ -165,7 +272,7 @@ class _SignInPageState extends State<SignInPage> {
                 Text(
                   _isSignUp
                       ? 'Register with your mobile number to start chatting'
-                      : 'Sign in with your mobile number',
+                      : 'Sign in with your mobile number or biometrics',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,
@@ -174,7 +281,7 @@ class _SignInPageState extends State<SignInPage> {
                         : AppColors.lightTextMuted,
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
@@ -243,7 +350,7 @@ class _SignInPageState extends State<SignInPage> {
                               return null;
                             },
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 20),
                           SizedBox(
                             height: 52,
                             child: FilledButton(
@@ -273,12 +380,40 @@ class _SignInPageState extends State<SignInPage> {
                                     ),
                             ),
                           ),
+                          if (!_isSignUp) ...[
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              height: 48,
+                              child: OutlinedButton.icon(
+                                onPressed: (_biometricBusy || auth.isLoading)
+                                    ? null
+                                    : _loginWithBiometrics,
+                                style: OutlinedButton.styleFrom(
+                                  side: BorderSide(color: accent, width: 1.3),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                ),
+                                icon: Icon(Icons.fingerprint_rounded,
+                                    color: accent, size: 22),
+                                label: Text(
+                                  _biometricBusy
+                                      ? 'Verifying...'
+                                      : 'Login with Face ID / Fingerprint',
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 TextButton(
                   onPressed: auth.isLoading
                       ? null
