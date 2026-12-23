@@ -1,9 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:mi_chat_app/config/update_config.dart';
+import 'package:mi_chat_app/services/supabase_service.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,7 +11,7 @@ class AppReleaseInfo {
   final String version;
   final String tagName;
   final String releaseNotes;
-  final String apkDownloadUrl;
+  final String storagePath;
   final String apkFileName;
   final int apkSizeBytes;
 
@@ -20,7 +19,7 @@ class AppReleaseInfo {
     required this.version,
     required this.tagName,
     required this.releaseNotes,
-    required this.apkDownloadUrl,
+    required this.storagePath,
     required this.apkFileName,
     required this.apkSizeBytes,
   });
@@ -36,70 +35,67 @@ class UpdateService {
   UpdateService._();
   static final UpdateService instance = UpdateService._();
 
+  static const String _bucket = 'app-releases';
+
   Future<String> getCurrentVersion() async {
     final info = await PackageInfo.fromPlatform();
     return info.version;
   }
 
-  /// Checks GitHub Releases API for a newer APK release.
-  /// Returns [AppReleaseInfo] if an update is available, otherwise `null`.
+  /// Checks private Supabase `app_versions` table for a newer APK.
+  /// Only works for authenticated (logged-in) users.
   Future<AppReleaseInfo?> checkForUpdate() async {
     if (kIsWeb || !Platform.isAndroid) return null;
 
+    final service = SupabaseService.instance;
+    if (!service.isReady || service.currentUserId == null) return null;
+
     final currentVersion = await getCurrentVersion();
 
-    final response = await http.get(
-      Uri.parse(UpdateConfig.latestReleaseApiUrl),
-      headers: const {
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-    ).timeout(const Duration(seconds: 12));
+    final rows = await service.client
+        .from('app_versions')
+        .select()
+        .order('created_at', ascending: false)
+        .limit(1);
 
-    if (response.statusCode != 200) {
-      return null;
-    }
+    if (rows.isEmpty) return null;
+    final data = rows.first;
 
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final tagName = (data['tag_name'] ?? '').toString();
-    final remoteVersion = _normalizeVersion(tagName);
-
+    final remoteVersion = _normalizeVersion((data['version'] ?? '').toString());
     if (remoteVersion.isEmpty || !isNewerVersion(remoteVersion, currentVersion)) {
       return null;
     }
 
-    final assets = (data['assets'] as List?) ?? [];
-    Map<String, dynamic>? apkAsset;
-    for (final raw in assets) {
-      final asset = raw as Map<String, dynamic>;
-      final name = (asset['name'] ?? '').toString().toLowerCase();
-      if (name.endsWith('.apk')) {
-        apkAsset = asset;
-        break;
-      }
-    }
-
-    if (apkAsset == null) return null;
-
-    final downloadUrl = (apkAsset['browser_download_url'] ?? '').toString();
-    if (downloadUrl.isEmpty) return null;
+    final storagePath = (data['storage_path'] ?? '').toString();
+    if (storagePath.isEmpty) return null;
 
     return AppReleaseInfo(
       version: remoteVersion,
-      tagName: tagName,
-      releaseNotes: (data['body'] ?? 'Bug fixes and improvements.').toString(),
-      apkDownloadUrl: downloadUrl,
-      apkFileName: (apkAsset['name'] ?? 'MI-Chat-$remoteVersion.apk').toString(),
-      apkSizeBytes: (apkAsset['size'] as int?) ?? 0,
+      tagName: 'v$remoteVersion',
+      releaseNotes:
+          (data['release_notes'] ?? 'Bug fixes and improvements.').toString(),
+      storagePath: storagePath,
+      apkFileName: (data['file_name'] ?? 'MI-Chat-v$remoteVersion.apk').toString(),
+      apkSizeBytes: (data['file_size_bytes'] is int)
+          ? data['file_size_bytes'] as int
+          : int.tryParse(data['file_size_bytes']?.toString() ?? '') ?? 0,
     );
   }
 
-  /// Downloads the APK to temporary cache storage and launches Android installer.
+  /// Generates a short-lived private signed URL (5 min), downloads the APK,
+  /// and launches the Android package installer.
   Future<void> downloadAndInstallApk({
     required AppReleaseInfo release,
     required void Function(double progress, int receivedBytes, int totalBytes)
         onProgress,
   }) async {
+    final service = SupabaseService.instance;
+
+    // 5-minute private signed URL (only works for authenticated user)
+    final signedUrl = await service.client.storage
+        .from(_bucket)
+        .createSignedUrl(release.storagePath, 300);
+
     final tempDir = await getTemporaryDirectory();
     final filePath = '${tempDir.path}/${release.apkFileName}';
     final file = File(filePath);
@@ -110,7 +106,7 @@ class UpdateService {
 
     final client = http.Client();
     try {
-      final request = http.Request('GET', Uri.parse(release.apkDownloadUrl));
+      final request = http.Request('GET', Uri.parse(signedUrl));
       final streamed = await client.send(request);
 
       if (streamed.statusCode != 200) {
@@ -152,7 +148,6 @@ class UpdateService {
     return cleaned.split('+').first.split('-').first;
   }
 
-  /// Compares semantic versions like "1.0.2" > "1.0.1".
   bool isNewerVersion(String remote, String current) {
     final rParts = _normalizeVersion(remote)
         .split('.')
