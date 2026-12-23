@@ -42,6 +42,11 @@ class UpdateService {
     return info.version;
   }
 
+  Future<String> getCurrentVersionFull() async {
+    final info = await PackageInfo.fromPlatform();
+    return '${info.version}+${info.buildNumber}';
+  }
+
   /// Checks private Supabase `app_versions` table for a newer APK.
   /// Only works for authenticated (logged-in) users.
   Future<AppReleaseInfo?> checkForUpdate() async {

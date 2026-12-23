@@ -101,6 +101,11 @@ jobs:
             echo "No ANDROID_KEYSTORE_BASE64 secret found; using debug keystore."
           fi
 
+      - name: Update pubspec.yaml version before build
+        run: |
+          sed -i "s/^version:.*/version: ${{ steps.meta.outputs.version }}+${{ github.run_number }}/" pubspec.yaml
+          grep '^version:' pubspec.yaml
+
       - name: Build release APK (arm64-v8a - compact ~20MB)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
