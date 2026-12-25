@@ -86,7 +86,8 @@ jobs:
           fi
 
           echo "version=$NEXT_VER" >> "$GITHUB_OUTPUT"
-          echo "filename=MI-Chat-v${NEXT_VER}.apk" >> "$GITHUB_OUTPUT"
+          echo "arm64_file=MI-Chat-v${NEXT_VER}-arm64-v8a.apk" >> "$GITHUB_OUTPUT"
+          echo "armv7_file=MI-Chat-v${NEXT_VER}-armeabi-v7a.apk" >> "$GITHUB_OUTPUT"
           echo "Next private release version: v${NEXT_VER}"
 
       - name: Restore release signing keystore (if configured)
@@ -106,47 +107,64 @@ jobs:
           sed -i "s/^version:.*/version: ${{ steps.meta.outputs.version }}+${{ github.run_number }}/" pubspec.yaml
           grep '^version:' pubspec.yaml
 
-      - name: Build release APK (arm64-v8a - compact ~20MB)
+      - name: Build split release APKs (arm64-v8a + armeabi-v7a)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --target-platform android-arm64 --build-name="${{ steps.meta.outputs.version }}" --build-number="${{ github.run_number }}"
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --build-name="${{ steps.meta.outputs.version }}" --build-number="${{ github.run_number }}"
 
-      - name: Upload APK to Private Supabase Storage & register version
+      - name: Upload APKs to Private Supabase Storage & register version
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           VERSION: ${{ steps.meta.outputs.version }}
-          FILE_NAME: ${{ steps.meta.outputs.filename }}
+          ARM64_FILE: ${{ steps.meta.outputs.arm64_file }}
+          ARMV7_FILE: ${{ steps.meta.outputs.armv7_file }}
           CUSTOM_NOTES: ${{ inputs.notes }}
         run: |
-          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
-          FILE_SIZE=$(stat -c%s "$APK_PATH")
+          ARM64_PATH="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          ARMV7_PATH="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          ARM64_SIZE=$(stat -c%s "$ARM64_PATH")
+          ARMV7_SIZE=$(stat -c%s "$ARMV7_PATH")
           COMMIT_MSG=$(git log -1 --pretty=%s)
           NOTES="${CUSTOM_NOTES:-$COMMIT_MSG}"
 
-          echo "Uploading $FILE_NAME ($FILE_SIZE bytes) to private bucket 'app-releases'..."
+          echo "Uploading $ARM64_FILE ($ARM64_SIZE bytes)..."
           HTTP_CODE=$(curl -sS -o /tmp/upload_resp.txt -w "%{http_code}" -X POST \
-            "${SUPABASE_URL}/storage/v1/object/app-releases/${FILE_NAME}" \
+            "${SUPABASE_URL}/storage/v1/object/app-releases/${ARM64_FILE}" \
             -H "apikey: ${SUPABASE_SECRET_KEY}" \
             -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
             -H "Content-Type: application/vnd.android.package-archive" \
             -H "x-upsert: true" \
-            --data-binary "@${APK_PATH}")
+            --data-binary "@${ARM64_PATH}")
 
           if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
-            echo "::error::Upload failed (HTTP $HTTP_CODE): $(cat /tmp/upload_resp.txt)"
+            echo "::error::arm64 upload failed (HTTP $HTTP_CODE): $(cat /tmp/upload_resp.txt)"
+            exit 1
+          fi
+
+          echo "Uploading $ARMV7_FILE ($ARMV7_SIZE bytes)..."
+          HTTP_CODE2=$(curl -sS -o /tmp/upload_resp2.txt -w "%{http_code}" -X POST \
+            "${SUPABASE_URL}/storage/v1/object/app-releases/${ARMV7_FILE}" \
+            -H "apikey: ${SUPABASE_SECRET_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            -H "x-upsert: true" \
+            --data-binary "@${ARMV7_PATH}")
+
+          if [ "$HTTP_CODE2" -lt 200 ] || [ "$HTTP_CODE2" -ge 300 ]; then
+            echo "::error::armeabi-v7a upload failed (HTTP $HTTP_CODE2): $(cat /tmp/upload_resp2.txt)"
             exit 1
           fi
 
           PAYLOAD=$(jq -n \
             --arg ver "$VERSION" \
             --argjson build "${{ github.run_number }}" \
-            --arg path "$FILE_NAME" \
-            --arg fname "$FILE_NAME" \
+            --arg path "$ARM64_FILE" \
+            --arg fname "$ARM64_FILE" \
             --arg notes "$NOTES" \
-            --argjson size "$FILE_SIZE" \
+            --argjson size "$ARM64_SIZE" \
             '{version: $ver, build_number: $build, storage_path: $path, file_name: $fname, release_notes: $notes, file_size_bytes: $size}')
 
           echo "Registering version v$VERSION in public.app_versions..."
@@ -162,4 +180,4 @@ jobs:
             exit 1
           fi
 
-          echo "Done! Private APK v$VERSION uploaded successfully."
+          echo "Done! Uploaded both $ARM64_FILE and $ARMV7_FILE successfully."
